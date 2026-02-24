@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图片字幕生成器</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#f7f8fa;color:#111}
+.wrap{max-width:980px;margin:24px auto;padding:0 16px}
+h1{font-size:24px;margin:8px 0 16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:10px}
+label{font-size:14px;color:#333;white-space:nowrap}
+input[type="number"]{width:120px;padding:8px;border:1px solid #d0d5dd;border-radius:6px;background:#fff}
+input[type="color"]{width:44px;height:32px;border:1px solid #d0d5dd;border-radius:6px;background:#fff;padding:0}
+input[type="file"]{padding:6px 8px;border:1px dashed #c7cdd8;border-radius:6px;background:#fff}
+textarea{width:100%;min-height:140px;padding:12px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;font-size:14px;line-height:1.6}
+.btns{display:flex;gap:12px;margin:12px 0 8px}
+button{padding:10px 16px;border-radius:8px;border:1px solid #2e7d32;background:#2e7d32;color:#fff;font-size:14px;cursor:pointer}
+button.secondary{border-color:#64748b;background:#fff;color:#111}
+button:disabled{opacity:.6;cursor:not-allowed}
+.msg{min-height:22px;font-size:13px;color:#0f172a}
+.msg.error{color:#b42318}
+.preview{margin-top:16px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;padding:8px;display:flex;justify-content:center;align-items:center}
+canvas{max-width:100%;height:auto;display:block}
+.swatch-bar{display:flex;gap:6px;align-items:center}
+.swatch{width:18px;height:18px;border-radius:50%;border:1px solid rgba(0,0,0,.15);cursor:pointer}
+.field{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>图片字幕生成器</h1>
+  <div class="row">
+    <div class="field"><label>选择文件</label><input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
+    <div class="field"><label>字幕高度(px)</label><input id="lineHeight" type="number" min="20" max="200" step="2" value="40"></div>
+    <div class="field"><label>字体大小(px)</label><input id="fontSize" type="number" min="10" max="120" step="2" value="20"></div>
+    <div class="field"><label>字体颜色</label><input id="fontColor" type="color" value="#ffffff"></div>
+    <div class="field"><label>轮廓颜色</label><input id="strokeColor" type="color" value="#000000"></div>
+    <div class="spacer"></div>
+  </div>
+  <div class="row">
+    <div class="field"><label>常用颜色</label>
+      <div id="recentColors" class="swatch-bar"></div>
+    </div>
+  </div>
+  <textarea id="textInput" placeholder="在这里按行输入字幕文本"></textarea>
+  <div class="btns">
+    <button id="genBtn">生成字幕图</button>
+    <button id="saveBtn" class="secondary" disabled>保存图片</button>
+  </div>
+  <div id="msg" class="msg"></div>
+  <div class="preview">
+    <canvas id="canvas"></canvas>
+  </div>
+</div>
+<script>
+const fileInput=document.getElementById('fileInput');
+const lineHeightEl=document.getElementById('lineHeight');
+const fontSizeEl=document.getElementById('fontSize');
+const fontColorEl=document.getElementById('fontColor');
+const strokeColorEl=document.getElementById('strokeColor');
+const textInput=document.getElementById('textInput');
+const genBtn=document.getElementById('genBtn');
+const saveBtn=document.getElementById('saveBtn');
+const msgEl=document.getElementById('msg');
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const MAX_MB=15;
+const BG_COLOR='rgba(0,0,0,0.45)';
+const BAR_GAP=2;
+const H_PADDING=32;
+const RECENT_LIMIT=6;
+let img=null;
+let originalName='image';
+let recentColors=[];
+function setMsg(t,err){msgEl.textContent=t||'';msgEl.className='msg'+(err?' error':'')}
+function addRecentColor(hex){if(!hex)return;recentColors=[hex,...recentColors.filter(c=>c!==hex)].slice(0,RECENT_LIMIT);renderSwatches()}
+function renderSwatches(){const box=document.getElementById('recentColors');box.innerHTML='';recentColors.forEach(c=>{const s=document.createElement('div');s.className='swatch';s.style.background=c;s.title=c;s.addEventListener('click',()=>{fontColorEl.value=c});box.appendChild(s)})}
+function validType(t){return ['image/png','image/jpeg','image/webp'].includes(t)}
+function handleFile(f){if(!f){setMsg('请选择图片');return}if(!validType(f.type)){setMsg('仅支持 jpg/png/webp',true);return}if(f.size>MAX_MB*1024*1024){setMsg('图片过大',true);return}setMsg('');originalName=f.name.replace(/\.[^/.]+$/,'')||'image';const u=URL.createObjectURL(f);const image=new Image();image.onload=()=>{img=image;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;ctx.clearRect(0,0,canvas.width,canvas.height);saveBtn.disabled=true;URL.revokeObjectURL(u)};image.onerror=()=>{setMsg('图片加载失败',true);URL.revokeObjectURL(u)};image.src=u}
+fileInput.addEventListener('change',e=>handleFile(e.target.files[0]));
+document.addEventListener('dragover',e=>{e.preventDefault()});
+document.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files&&e.dataTransfer.files[0])handleFile(e.dataTransfer.files[0])});
+fontColorEl.addEventListener('change',e=>addRecentColor(e.target.value));
+addRecentColor('#ffffff');addRecentColor('#000000');
+function splitLines(text){return text.replace(/\r\n/g,'\n').split('\n').map(s=>s.trim())}
+function wrapLine(text,maxWidth,font){ctx.save();ctx.font=font;const words=[...text];let line='';const out=[];for(let i=0;i<words.length;i++){const test=line+words[i];if(ctx.measureText(test).width<=maxWidth){line=test}else{if(line.length>0)out.push(line);line=words[i];if(ctx.measureText(words[i]).width>maxWidth){let acc='';for(const ch of words[i]){const t=acc+ch;if(ctx.measureText(t).width<=maxWidth){acc=t}else{if(acc)out.push(acc);acc=ch}}if(acc){line=acc}else{line=''}}}}if(line)out.push(line);ctx.restore();return out}
+function generate(){if(!img){setMsg('请先选择图片',true);return}const lineHeight=Math.max(20,Math.min(200,parseInt(lineHeightEl.value||'40',10)));const fontSize=Math.max(10,Math.min(120,parseInt(fontSizeEl.value||'20',10)));const fontColor=fontColorEl.value||'#ffffff';const strokeColor=strokeColorEl.value||'#000000';const linesRaw=splitLines(textInput.value);const n=linesRaw.length;if(n===0){setMsg('没有字幕行');return}const totalHeight=n*lineHeight+(n-1)*BAR_GAP;if(totalHeight>canvas.height){setMsg('字幕总高度超出图片',true);return}ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);const fontFamily='Arial, Helvetica, sans-serif';const font=`${fontSize}px ${fontFamily}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=fontColor;ctx.strokeStyle=strokeColor;ctx.lineWidth=Math.ceil(fontSize*0.08);ctx.lineJoin='round';const usableWidth=canvas.width-H_PADDING*2;let startY=canvas.height-totalHeight;for(let i=0;i<n;i++){const y=startY+i*(lineHeight+BAR_GAP);ctx.fillStyle=BG_COLOR;ctx.fillRect(0,y,canvas.width,lineHeight);ctx.fillStyle=fontColor;const content=linesRaw[i];if(content.length===0)continue;const wrapped=wrapLine(content,usableWidth,font);const lineGap=fontSize*0.4;const textBlockHeight=wrapped.length*fontSize+(wrapped.length-1)*lineGap;if(textBlockHeight>lineHeight){setMsg('字体过大或字幕高度不足',true);saveBtn.disabled=true;return}for(let j=0;j<wrapped.length;j++){const centerY=y+(lineHeight-textBlockHeight)/2+fontSize/2+j*(fontSize+lineGap);ctx.font=font;ctx.strokeText(wrapped[j],canvas.width/2,centerY);ctx.fillText(wrapped[j],canvas.width/2,centerY)}}setMsg('生成完成');saveBtn.disabled=false}
+genBtn.addEventListener('click',generate);
+function save(){if(!img){setMsg('无可保存内容',true);return}const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download=originalName+'_subtitled.png';document.body.appendChild(a);a.click();a.remove()}
+saveBtn.addEventListener('click',save);
+</script>
+</body>
+</html>
+
